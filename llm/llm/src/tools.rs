@@ -223,16 +223,16 @@ fn prepare_command(
     }
 
     ensure_json_eligible(
-        &command.input_schema().to_json_schema(false),
+        &command.input_schema().to_json_schema(false)?,
         "parameter",
         &name,
     )?;
     if let Some(schema) = command.output_schema() {
-        ensure_json_eligible(&schema.to_json_schema(false), "result", &name)?;
+        ensure_json_eligible(&schema.to_json_schema(false)?, "result", &name)?;
     }
     for error in &body.errors {
         if let Some(payload) = &error.payload {
-            let schema = to_reflection_json_schema(command.input_schema().graph(), payload, false);
+            let schema = to_reflection_json_schema(command.input_schema().graph(), payload, false)?;
             ensure_json_eligible(&schema, "error payload", &name)?;
         }
     }
@@ -305,7 +305,7 @@ fn validate_model_name(name: &str) -> Result<(), GolemToolError> {
 }
 
 fn parameter_schema(command: &ToolCommand) -> Result<Value, GolemToolError> {
-    let schema = command.input_schema().to_json_schema(false);
+    let schema = command.input_schema().to_json_schema(false)?;
     let optional = command
         .arguments()
         .iter()
@@ -829,6 +829,7 @@ pub enum GolemToolError {
     },
     Json(serde_json::Error),
     Schema(golem_rust::schema::render::RenderError),
+    Reflect(golem_rust::agentic::reflection::GolemReflectError),
 }
 
 impl Display for GolemToolError {
@@ -846,6 +847,7 @@ impl Display for GolemToolError {
             }
             Self::Json(error) => write!(f, "tool JSON error: {error}"),
             Self::Schema(error) => write!(f, "tool schema rendering error: {error}"),
+            Self::Reflect(error) => write!(f, "tool schema reflection error: {error}"),
         }
     }
 }
@@ -856,6 +858,7 @@ impl std::error::Error for GolemToolError {
             Self::Reflection(error) => Some(error.as_ref()),
             Self::Json(error) => Some(error),
             Self::Schema(error) => Some(error),
+            Self::Reflect(error) => Some(error),
             _ => None,
         }
     }
@@ -876,6 +879,12 @@ impl From<serde_json::Error> for GolemToolError {
 impl From<golem_rust::schema::render::RenderError> for GolemToolError {
     fn from(value: golem_rust::schema::render::RenderError) -> Self {
         Self::Schema(value)
+    }
+}
+
+impl From<golem_rust::agentic::reflection::GolemReflectError> for GolemToolError {
+    fn from(value: golem_rust::agentic::reflection::GolemReflectError) -> Self {
+        Self::Reflect(value)
     }
 }
 

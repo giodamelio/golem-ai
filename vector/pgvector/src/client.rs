@@ -34,11 +34,11 @@ impl PgVectorClient {
         "[redacted]"
     }
 
-    fn get_connection(&self) -> Result<DbConnection, VectorError> {
+    async fn get_connection(&self) -> Result<DbConnection, VectorError> {
         // Resolve the secret right before each outgoing request so
         // host-side secret rotation takes effect immediately.
         let conn_str = self.connection_string.get()?;
-        match DbConnection::open(&conn_str) {
+        match DbConnection::open(conn_str).await {
             Ok(conn) => Ok(conn),
             Err(e) => Err(VectorError::ConnectionError(format!(
                 "Failed to connect to PostgreSQL: {:?}",
@@ -47,11 +47,11 @@ impl PgVectorClient {
         }
     }
 
-    fn execute_sql(&self, sql: &str, params: Vec<DbValue>) -> Result<u64, VectorError> {
-        let conn = self.get_connection()?;
+    async fn execute_sql(&self, sql: &str, params: Vec<DbValue>) -> Result<u64, VectorError> {
+        let conn = self.get_connection().await?;
         trace!("Executing SQL: {} with {} params", sql, params.len());
 
-        match conn.execute(sql, params) {
+        match conn.execute(sql.to_string(), params).await {
             Ok(rows_affected) => Ok(rows_affected),
             Err(e) => Err(VectorError::ProviderError(format!(
                 "SQL execution failed: {:?}",
@@ -60,11 +60,11 @@ impl PgVectorClient {
         }
     }
 
-    fn query_sql(&self, sql: &str, params: Vec<DbValue>) -> Result<DbResult, VectorError> {
-        let conn = self.get_connection()?;
+    async fn query_sql(&self, sql: &str, params: Vec<DbValue>) -> Result<DbResult, VectorError> {
+        let conn = self.get_connection().await?;
         trace!("Querying SQL: {} with {} params", sql, params.len());
 
-        match conn.query(sql, params) {
+        match conn.query(sql.to_string(), params).await {
             Ok(result) => Ok(result),
             Err(e) => Err(VectorError::ProviderError(format!(
                 "SQL query failed: {:?}",
@@ -124,7 +124,7 @@ impl PgVectorClient {
             .collect()
     }
 
-    fn get_table_column_types(
+    async fn get_table_column_types(
         &self,
         table_name: &str,
     ) -> Result<HashMap<String, String>, VectorError> {
@@ -135,7 +135,7 @@ impl PgVectorClient {
         "#;
 
         let params = vec![DbValue::Text(table_name.to_string())];
-        let result = self.query_sql(sql, params)?;
+        let result = self.query_sql(sql, params).await?;
 
         let mut column_types = HashMap::new();
         for row in &result.rows {
@@ -155,15 +155,15 @@ impl PgVectorClient {
         Ok(column_types)
     }
 
-    fn execute_with_retry<F, T>(&self, operation: F) -> Result<T, VectorError>
+    async fn execute_with_retry<F, T>(&self, operation: F) -> Result<T, VectorError>
     where
-        F: Fn() -> Result<T, VectorError>,
+        F: AsyncFn() -> Result<T, VectorError>,
     {
         let max_retries = get_max_retries_config();
         let mut last_error = None;
 
         for attempt in 0..=max_retries {
-            match operation() {
+            match operation().await {
                 Ok(result) => {
                     trace!("SQL operation succeeded on attempt {}", attempt + 1);
                     return Ok(result);
@@ -186,18 +186,20 @@ impl PgVectorClient {
             .unwrap_or_else(|| VectorError::ProviderError("Max retries exceeded".to_string())))
     }
 
-    pub fn enable_extension(&self) -> Result<(), VectorError> {
-        self.execute_with_retry(|| {
-            self.execute_sql("CREATE EXTENSION IF NOT EXISTS vector", vec![])?;
+    pub async fn enable_extension(&self) -> Result<(), VectorError> {
+        self.execute_with_retry(async || {
+            self.execute_sql("CREATE EXTENSION IF NOT EXISTS vector", vec![])
+                .await?;
             Ok(())
         })
+        .await
     }
 
-    pub fn create_table(
+    pub async fn create_table(
         &self,
         request: &CreateTableRequest,
     ) -> Result<CreateTableResponse, VectorError> {
-        self.execute_with_retry(|| {
+        self.execute_with_retry(async || {
             let mut sql = format!("CREATE TABLE IF NOT EXISTS \"{}\" (", request.table_name);
             sql.push_str("id VARCHAR PRIMARY KEY, ");
 
@@ -214,30 +216,32 @@ impl PgVectorClient {
             sql = sql.trim_end_matches(", ").to_string();
             sql.push(')');
 
-            self.execute_sql(&sql, vec![])?;
+            self.execute_sql(&sql, vec![]).await?;
 
             Ok(CreateTableResponse {
                 table_name: request.table_name.clone(),
             })
         })
+        .await
     }
 
-    pub fn drop_table(&self, table_name: &str) -> Result<DropTableResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn drop_table(&self, table_name: &str) -> Result<DropTableResponse, VectorError> {
+        self.execute_with_retry(async || {
             let sql = format!("DROP TABLE IF EXISTS \"{}\"", table_name);
-            self.execute_sql(&sql, vec![])?;
+            self.execute_sql(&sql, vec![]).await?;
 
             Ok(DropTableResponse {
                 table_name: table_name.to_string(),
             })
         })
+        .await
     }
 
-    pub fn table_exists(&self, table_name: &str) -> Result<TableExistsResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn table_exists(&self, table_name: &str) -> Result<TableExistsResponse, VectorError> {
+        self.execute_with_retry(async || {
             let sql = "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = $1)";
             let params = vec![DbValue::Text(table_name.to_string())];
-            let result = self.query_sql(sql, params)?;
+            let result = self.query_sql(sql, params).await?;
 
             let exists = if let Some(row) = result.rows.first() {
                 if let Some(DbValue::Boolean(val)) = row.values.first() {
@@ -251,14 +255,15 @@ impl PgVectorClient {
 
             Ok(TableExistsResponse { exists })
         })
+        .await
     }
 
-    pub fn upsert_vectors(
+    pub async fn upsert_vectors(
         &self,
         request: &UpsertVectorsRequest,
     ) -> Result<UpsertVectorsResponse, VectorError> {
-        self.execute_with_retry(|| {
-            let mut column_types = self.get_table_column_types(&request.table_name)?;
+        self.execute_with_retry(async || {
+            let mut column_types = self.get_table_column_types(&request.table_name).await?;
             let mut upserted_count = 0;
 
             for vector in &request.vectors {
@@ -310,9 +315,9 @@ impl PgVectorClient {
                         request.table_name,
                         alters.join(", ")
                     );
-                    self.execute_sql(&alter_sql, vec![])?;
+                    self.execute_sql(&alter_sql, vec![]).await?;
 
-                    let refreshed = self.get_table_column_types(&request.table_name)?;
+                    let refreshed = self.get_table_column_types(&request.table_name).await?;
                     for (k, v) in refreshed {
                         column_types.insert(k, v);
                     }
@@ -340,7 +345,7 @@ impl PgVectorClient {
                     update_clauses.join(", ")
                 );
 
-                self.execute_sql(&sql, params)?;
+                self.execute_sql(&sql, params).await?;
                 upserted_count += 1;
             }
 
@@ -348,10 +353,14 @@ impl PgVectorClient {
                 upserted_count: upserted_count as u32,
             })
         })
+        .await
     }
 
-    pub fn search_vectors(&self, request: &SearchRequest) -> Result<SearchResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn search_vectors(
+        &self,
+        request: &SearchRequest,
+    ) -> Result<SearchResponse, VectorError> {
+        self.execute_with_retry(async || {
             let operator = distance_metric_to_pgvector_operator(&string_to_distance_metric(
                 &request.distance_metric,
             ));
@@ -388,7 +397,7 @@ impl PgVectorClient {
             let mut params = vec![DbValue::Text(query_vector_str)];
 
             if !request.filters.is_empty() {
-                let column_types = self.get_table_column_types(&request.table_name)?;
+                let column_types = self.get_table_column_types(&request.table_name).await?;
 
                 if let Some(where_clause) = request.filters.get("where_clause") {
                     let column_exists = column_types
@@ -418,7 +427,7 @@ impl PgVectorClient {
                 operator, request.limit
             ));
 
-            let result = self.query_sql(&sql, params)?;
+            let result = self.query_sql(&sql, params).await?;
 
             let mut results = Vec::new();
             for row in &result.rows {
@@ -466,13 +475,14 @@ impl PgVectorClient {
 
             Ok(SearchResponse { results })
         })
+        .await
     }
 
-    pub fn get_vectors(
+    pub async fn get_vectors(
         &self,
         request: &GetVectorsRequest,
     ) -> Result<GetVectorsResponse, VectorError> {
-        self.execute_with_retry(|| {
+        self.execute_with_retry(async || {
             let columns = if request.select_columns.is_empty() {
                 vec!["id".to_string(), "embedding::text as embedding".to_string()]
             } else {
@@ -502,7 +512,7 @@ impl PgVectorClient {
                 .iter()
                 .map(|id| DbValue::Text(id.clone()))
                 .collect();
-            let result = self.query_sql(&sql, params)?;
+            let result = self.query_sql(&sql, params).await?;
 
             let mut results = Vec::new();
             for row in &result.rows {
@@ -543,13 +553,14 @@ impl PgVectorClient {
 
             Ok(GetVectorsResponse { results })
         })
+        .await
     }
 
-    pub fn delete_vectors(
+    pub async fn delete_vectors(
         &self,
         request: &DeleteVectorsRequest,
     ) -> Result<DeleteVectorsResponse, VectorError> {
-        self.execute_with_retry(|| {
+        self.execute_with_retry(async || {
             let placeholders: Vec<String> =
                 (1..=request.ids.len()).map(|i| format!("${}", i)).collect();
 
@@ -564,18 +575,22 @@ impl PgVectorClient {
                 .iter()
                 .map(|id| DbValue::Text(id.clone()))
                 .collect();
-            let rows_affected = self.execute_sql(&sql, params)?;
+            let rows_affected = self.execute_sql(&sql, params).await?;
 
             Ok(DeleteVectorsResponse {
                 deleted_count: rows_affected as u32,
             })
         })
+        .await
     }
 
-    pub fn count_vectors(&self, table_name: &str) -> Result<CountVectorsResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn count_vectors(
+        &self,
+        table_name: &str,
+    ) -> Result<CountVectorsResponse, VectorError> {
+        self.execute_with_retry(async || {
             let sql = format!("SELECT COUNT(*) as count FROM \"{}\"", table_name);
-            let result = self.query_sql(&sql, vec![])?;
+            let result = self.query_sql(&sql, vec![]).await?;
 
             let count = if let Some(row) = result.rows.first() {
                 if let Some(value) = row.values.first() {
@@ -593,14 +608,15 @@ impl PgVectorClient {
 
             Ok(CountVectorsResponse { count })
         })
+        .await
     }
 
-    pub fn delete_by_filter(
+    pub async fn delete_by_filter(
         &self,
         request: &DeleteByFilterRequest,
     ) -> Result<DeleteByFilterResponse, VectorError> {
-        self.execute_with_retry(|| {
-            let column_types = self.get_table_column_types(&request.table_name)?;
+        self.execute_with_retry(async || {
+            let column_types = self.get_table_column_types(&request.table_name).await?;
 
             let mut sql = format!("DELETE FROM \"{}\"", request.table_name);
             let mut params = Vec::new();
@@ -637,20 +653,21 @@ impl PgVectorClient {
                 ));
             }
 
-            let rows_affected = self.execute_sql(&sql, params)?;
+            let rows_affected = self.execute_sql(&sql, params).await?;
 
             Ok(DeleteByFilterResponse {
                 deleted_count: rows_affected as u32,
             })
         })
+        .await
     }
 
-    pub fn list_vectors(
+    pub async fn list_vectors(
         &self,
         request: &ListVectorsRequest,
     ) -> Result<ListVectorsResponse, VectorError> {
-        self.execute_with_retry(|| {
-            let column_types = self.get_table_column_types(&request.table_name)?;
+        self.execute_with_retry(async || {
+            let column_types = self.get_table_column_types(&request.table_name).await?;
 
             let columns = if request.select_columns.is_empty() {
                 vec!["id".to_string(), "embedding::text as embedding".to_string()]
@@ -702,7 +719,7 @@ impl PgVectorClient {
                 sql.push_str(&format!(" OFFSET {}", offset));
             }
 
-            let result = self.query_sql(&sql, params)?;
+            let result = self.query_sql(&sql, params).await?;
 
             let mut vectors = Vec::new();
             for row in &result.rows {
@@ -753,17 +770,18 @@ impl PgVectorClient {
                 cursor: next_cursor,
             })
         })
+        .await
     }
 
-    pub fn search_range(
+    pub async fn search_range(
         &self,
         request: &SearchRangeRequest,
     ) -> Result<SearchRangeResponse, VectorError> {
-        self.execute_with_retry(|| {
+        self.execute_with_retry(async || {
             let operator = distance_metric_to_pgvector_operator(&string_to_distance_metric(
                 &request.distance_metric,
             ));
-            let column_types = self.get_table_column_types(&request.table_name)?;
+            let column_types = self.get_table_column_types(&request.table_name).await?;
 
             let select_columns: Vec<String> = request
                 .select_columns
@@ -833,7 +851,7 @@ impl PgVectorClient {
                 sql.push_str(&format!(" LIMIT {}", limit));
             }
 
-            let result = self.query_sql(&sql, params)?;
+            let result = self.query_sql(&sql, params).await?;
 
             let mut results = Vec::new();
             for row in &result.rows {
@@ -881,14 +899,15 @@ impl PgVectorClient {
 
             Ok(SearchRangeResponse { results })
         })
+        .await
     }
 
-    pub fn get_field_stats(
+    pub async fn get_field_stats(
         &self,
         request: &FieldStatsRequest,
     ) -> Result<FieldStatsResponse, VectorError> {
-        self.execute_with_retry(|| {
-            let column_types = self.get_table_column_types(&request.table_name)?;
+        self.execute_with_retry(async || {
+            let column_types = self.get_table_column_types(&request.table_name).await?;
             if !column_types.contains_key(&request.field_name) {
                 return Err(VectorError::InvalidParams(format!("Field '{}' does not exist", request.field_name)));
             }
@@ -913,7 +932,7 @@ impl PgVectorClient {
                     )
                 }
             };
-            let result = self.query_sql(&sql, vec![])?;
+            let result = self.query_sql(&sql, vec![]).await?;
             if let Some(row) = result.rows.first() {
                 let count = match row.values.first() {
                     Some(DbValue::Int8(val)) => *val as u64,
@@ -946,14 +965,15 @@ impl PgVectorClient {
                 Err(VectorError::ProviderError("Failed to get field statistics".to_string()))
             }
         })
+        .await
     }
 
-    pub fn get_field_distribution(
+    pub async fn get_field_distribution(
         &self,
         request: &FieldDistributionRequest,
     ) -> Result<FieldDistributionResponse, VectorError> {
-        self.execute_with_retry(|| {
-            let column_types = self.get_table_column_types(&request.table_name)?;
+        self.execute_with_retry(async || {
+            let column_types = self.get_table_column_types(&request.table_name).await?;
             if !column_types.contains_key(&request.field_name) {
                 return Err(VectorError::InvalidParams(format!("Field '{}' does not exist", request.field_name)));
             }
@@ -961,7 +981,7 @@ impl PgVectorClient {
                 "SELECT \"{}\"::text as value, COUNT(*) as count FROM \"{}\" WHERE \"{}\" IS NOT NULL GROUP BY \"{}\" ORDER BY count DESC LIMIT {}",
                 request.field_name, request.table_name, request.field_name, request.field_name, request.limit
             );
-            let result = self.query_sql(&sql, vec![])?;
+            let result = self.query_sql(&sql, vec![]).await?;
             let mut distribution = Vec::new();
             for row in &result.rows {
                 if row.values.len() >= 2 {
@@ -982,12 +1002,13 @@ impl PgVectorClient {
                 distribution,
             })
         })
+        .await
     }
 
-    pub fn list_tables(&self) -> Result<ListTablesResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn list_tables(&self) -> Result<ListTablesResponse, VectorError> {
+        self.execute_with_retry(async || {
             let sql = "SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public'";
-            let result = self.query_sql(sql, vec![])?;
+            let result = self.query_sql(sql, vec![]).await?;
             let tables: Vec<String> = result.rows.iter()
                 .filter_map(|row| {
                     if let Some(value) = row.values.first() {
@@ -1002,10 +1023,14 @@ impl PgVectorClient {
                 .collect();
             Ok(ListTablesResponse { tables })
         })
+        .await
     }
 
-    pub fn describe_table(&self, table_name: &str) -> Result<DescribeTableResponse, VectorError> {
-        self.execute_with_retry(|| {
+    pub async fn describe_table(
+        &self,
+        table_name: &str,
+    ) -> Result<DescribeTableResponse, VectorError> {
+        self.execute_with_retry(async || {
             let sql = r#"
                 SELECT 
                     a.attname::text as column_name, 
@@ -1030,7 +1055,7 @@ impl PgVectorClient {
             "#;
 
             let params = vec![DbValue::Text(table_name.to_string())];
-            let result = self.query_sql(sql, params)?;
+            let result = self.query_sql(sql, params).await?;
 
             let columns: Vec<TableColumn> = result
                 .rows
@@ -1076,6 +1101,7 @@ impl PgVectorClient {
                 columns,
             })
         })
+        .await
     }
 }
 

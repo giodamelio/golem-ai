@@ -46,7 +46,7 @@ impl ExtendedVectorProvider for PgVector {
         _options: &Option<Metadata>,
     ) -> Result<(), VectorError> {
         let client = PgVectorClient::new(&provider_config);
-        client.enable_extension()?;
+        client.enable_extension().await?;
         Ok(())
     }
 }
@@ -62,7 +62,7 @@ impl ConnectionProvider for PgVector {
         _options: Option<Metadata>,
     ) -> Result<(), VectorError> {
         let client = PgVectorClient::new(&provider_config);
-        client.enable_extension()?;
+        client.enable_extension().await?;
         Ok(())
     }
 
@@ -74,7 +74,7 @@ impl ConnectionProvider for PgVector {
         provider_config: Self::ProviderConfig,
     ) -> Result<ConnectionStatus, VectorError> {
         let client = PgVectorClient::new(&provider_config);
-        match client.enable_extension() {
+        match client.enable_extension().await {
             Ok(_) => Ok(ConnectionStatus {
                 connected: true,
                 provider: Some("pgvector".to_string()),
@@ -100,7 +100,7 @@ impl ConnectionProvider for PgVector {
         _options: Option<Metadata>,
     ) -> Result<bool, VectorError> {
         let client = PgVectorClient::new(&provider_config);
-        match client.enable_extension() {
+        match client.enable_extension().await {
             Ok(_) => Ok(true),
             Err(_) => Ok(false),
         }
@@ -121,15 +121,15 @@ impl CollectionProvider for PgVector {
     ) -> Result<CollectionInfo, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        client.enable_extension()?;
+        client.enable_extension().await?;
 
         let create_request =
             create_table_request_from_collection_info(name.clone(), dimension, metadata.as_ref());
 
-        match client.create_table(&create_request) {
+        match client.create_table(&create_request).await {
             Ok(_) => {
-                let describe_response = client.describe_table(&name)?;
-                let count_response = client.count_vectors(&name)?;
+                let describe_response = client.describe_table(&name).await?;
+                let count_response = client.count_vectors(&name).await?;
 
                 table_info_to_export_collection_info(
                     &name,
@@ -146,7 +146,7 @@ impl CollectionProvider for PgVector {
     ) -> Result<Vec<String>, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        match client.list_tables() {
+        match client.list_tables().await {
             Ok(response) => Ok(response.tables),
             Err(e) => Err(e),
         }
@@ -158,8 +158,8 @@ impl CollectionProvider for PgVector {
     ) -> Result<CollectionInfo, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        let describe_response = client.describe_table(&name)?;
-        let count_response = client.count_vectors(&name)?;
+        let describe_response = client.describe_table(&name).await?;
+        let count_response = client.count_vectors(&name).await?;
 
         table_info_to_export_collection_info(
             &name,
@@ -183,7 +183,7 @@ impl CollectionProvider for PgVector {
     ) -> Result<(), VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        match client.drop_table(&name) {
+        match client.drop_table(&name).await {
             Ok(_) => Ok(()),
             Err(e) => Err(e),
         }
@@ -195,7 +195,7 @@ impl CollectionProvider for PgVector {
     ) -> Result<bool, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        match client.table_exists(&name) {
+        match client.table_exists(&name).await {
             Ok(response) => Ok(response.exists),
             Err(e) => Err(e),
         }
@@ -220,7 +220,7 @@ impl VectorsProvider for PgVector {
             vectors: pg_vectors,
         };
 
-        match client.upsert_vectors(&upsert_request) {
+        match client.upsert_vectors(&upsert_request).await {
             Ok(response) => Ok(BatchResult {
                 success_count: response.upserted_count,
                 failure_count: vectors.len() as u32 - response.upserted_count,
@@ -271,7 +271,7 @@ impl VectorsProvider for PgVector {
             select_columns.push("embedding".to_string());
         }
 
-        let describe_response = client.describe_table(&collection)?;
+        let describe_response = client.describe_table(&collection).await?;
         if include_metadata.unwrap_or(true) {
             for column in &describe_response.columns {
                 if column.name != "id" && column.name != "embedding" {
@@ -286,7 +286,7 @@ impl VectorsProvider for PgVector {
             select_columns,
         };
 
-        match client.get_vectors(&get_request) {
+        match client.get_vectors(&get_request).await {
             Ok(response) => Ok(pg_vector_results_to_vector_records(&response.results)),
             Err(e) => Err(e),
         }
@@ -349,7 +349,7 @@ impl VectorsProvider for PgVector {
             ids,
         };
 
-        match client.delete_vectors(&delete_request) {
+        match client.delete_vectors(&delete_request).await {
             Ok(response) => Ok(response.deleted_count),
             Err(e) => Err(e),
         }
@@ -370,7 +370,7 @@ impl VectorsProvider for PgVector {
             filters,
         };
 
-        match client.delete_by_filter(&delete_request) {
+        match client.delete_by_filter(&delete_request).await {
             Ok(response) => Ok(response.deleted_count),
             Err(e) => Err(e),
         }
@@ -404,7 +404,7 @@ impl VectorsProvider for PgVector {
         }
 
         if include_metadata.unwrap_or(true) {
-            let describe_response = client.describe_table(&collection)?;
+            let describe_response = client.describe_table(&collection).await?;
             for column in &describe_response.columns {
                 if column.name != "id" && column.name != "embedding" {
                     select_columns.push(column.name.clone());
@@ -428,7 +428,7 @@ impl VectorsProvider for PgVector {
             select_columns,
         };
 
-        match client.list_vectors(&list_request) {
+        match client.list_vectors(&list_request).await {
             Ok(response) => {
                 let vectors = pg_vector_results_to_vector_records(&response.vectors);
                 Ok(ListResponse {
@@ -449,7 +449,7 @@ impl VectorsProvider for PgVector {
     ) -> Result<u64, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        match client.count_vectors(&collection) {
+        match client.count_vectors(&collection).await {
             Ok(response) => Ok(response.count),
             Err(e) => Err(e),
         }
@@ -480,7 +480,7 @@ impl SearchProvider for PgVector {
         }
 
         if include_metadata.unwrap_or(true) {
-            let describe_response = client.describe_table(&collection)?;
+            let describe_response = client.describe_table(&collection).await?;
             for column in &describe_response.columns {
                 if column.name != "id" && column.name != "embedding" {
                     output_fields.push(column.name.clone());
@@ -507,7 +507,7 @@ impl SearchProvider for PgVector {
             &distance_metric,
         )?;
 
-        match client.search_vectors(&search_request) {
+        match client.search_vectors(&search_request).await {
             Ok(response) => Ok(pg_search_results_to_search_results(&response.results)),
             Err(e) => Err(e),
         }
@@ -670,7 +670,7 @@ impl SearchExtendedProvider for PgVector {
         }
 
         if include_metadata.unwrap_or(true) {
-            let describe_response = client.describe_table(&collection)?;
+            let describe_response = client.describe_table(&collection).await?;
             for column in &describe_response.columns {
                 if column.name != "id" && column.name != "embedding" {
                     output_fields.push(column.name.clone());
@@ -695,7 +695,7 @@ impl SearchExtendedProvider for PgVector {
             limit,
         };
 
-        match client.search_range(&range_request) {
+        match client.search_range(&range_request).await {
             Ok(response) => Ok(pg_search_results_to_search_results(&response.results)),
             Err(e) => Err(e),
         }
@@ -725,8 +725,8 @@ impl AnalyticsProvider for PgVector {
     ) -> Result<CollectionStats, VectorError> {
         let client = PgVectorClient::new(&provider_config);
 
-        let count_response = client.count_vectors(&collection)?;
-        let describe_response = client.describe_table(&collection)?;
+        let count_response = client.count_vectors(&collection).await?;
+        let describe_response = client.describe_table(&collection).await?;
 
         let dimension = describe_response
             .columns
@@ -758,7 +758,7 @@ impl AnalyticsProvider for PgVector {
             field_name: field,
         };
 
-        match client.get_field_stats(&stats_request) {
+        match client.get_field_stats(&stats_request).await {
             Ok(response) => Ok(FieldStats {
                 field_name: response.field_name,
                 data_type: response.field_type,
@@ -786,7 +786,7 @@ impl AnalyticsProvider for PgVector {
             limit: limit.unwrap_or(100),
         };
 
-        match client.get_field_distribution(&distribution_request) {
+        match client.get_field_distribution(&distribution_request).await {
             Ok(response) => {
                 let distribution = response
                     .distribution
