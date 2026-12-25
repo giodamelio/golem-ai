@@ -2363,7 +2363,7 @@ dependencies = [
 [[package]]
 name = "golem-rust"
 version = "0.0.0"
-source = "git+https://github.com/giodamelio/golem?rev=6438946882515dde5a8ec4283c5a6bdda1777e40#6438946882515dde5a8ec4283c5a6bdda1777e40"
+source = "git+https://github.com/giodamelio/golem?rev=081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e#081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2391,7 +2391,7 @@ dependencies = [
 [[package]]
 name = "golem-rust-macro"
 version = "0.0.0"
-source = "git+https://github.com/giodamelio/golem?rev=6438946882515dde5a8ec4283c5a6bdda1777e40#6438946882515dde5a8ec4283c5a6bdda1777e40"
+source = "git+https://github.com/giodamelio/golem?rev=081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e#081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e"
 dependencies = [
  "golem-schema",
  "heck 0.5.0",
@@ -2405,7 +2405,7 @@ dependencies = [
 [[package]]
 name = "golem-schema"
 version = "0.0.0"
-source = "git+https://github.com/giodamelio/golem?rev=6438946882515dde5a8ec4283c5a6bdda1777e40#6438946882515dde5a8ec4283c5a6bdda1777e40"
+source = "git+https://github.com/giodamelio/golem?rev=081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e#081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -2423,7 +2423,7 @@ dependencies = [
 [[package]]
 name = "golem-schema-derive"
 version = "0.0.0"
-source = "git+https://github.com/giodamelio/golem?rev=6438946882515dde5a8ec4283c5a6bdda1777e40#6438946882515dde5a8ec4283c5a6bdda1777e40"
+source = "git+https://github.com/giodamelio/golem?rev=081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e#081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e"
 dependencies = [
  "darling",
  "heck 0.5.0",
@@ -2437,7 +2437,7 @@ dependencies = [
 [[package]]
 name = "golem-tool-metadata"
 version = "0.0.0"
-source = "git+https://github.com/giodamelio/golem?rev=6438946882515dde5a8ec4283c5a6bdda1777e40#6438946882515dde5a8ec4283c5a6bdda1777e40"
+source = "git+https://github.com/giodamelio/golem?rev=081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e#081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e"
 dependencies = [
  "golem-schema",
 ]
@@ -5333,7 +5333,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.2",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
@@ -5835,7 +5835,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b91e5b84611016120197efd7dc93ef76774f4e084cd73c9fb3ea4a86c570c56e"
 dependencies = [
  "getopts",
- "log 0.4.29",
+ "log 0.3.9",
  "phf_codegen 0.11.3",
  "rand 0.8.6",
 ]

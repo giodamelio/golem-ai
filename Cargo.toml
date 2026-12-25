@@ -70,7 +70,7 @@ golem-ai-tts = { path = "tts/tts" , version = "0.0.0" , default-features= false}
 golem-ai-vector = { path = "vector/vector", version = "0.0.0", default-features = false}
 golem-ai-embed = { path = "embed/embed", version = "0.0.0", default-features = false}
 futures = "0.3.31"
-golem-rust = { git = "https://github.com/giodamelio/golem", rev = "6438946882515dde5a8ec4283c5a6bdda1777e40" }
+golem-rust = { git = "https://github.com/giodamelio/golem", rev = "081f2e889f2c06c2200693dcfb3f4be5e8dc2d7e" }
 log = { version = "0.4.29", features = ["kv"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0.145" }
